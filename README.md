@@ -12,7 +12,8 @@ Web viewer for HYSPLIT dispersion plumes from industrial point sources in north-
   concentration from the chosen threshold upward, every 1, ½ or ¼ decade.
 - Background imagery of the selected date from [NASA GIBS](https://earthdata.nasa.gov/gibs):
   MODIS Terra/Aqua true colour and bands 7-2-1, Terra bands 3-6-7, VIIRS SNPP and NOAA-20
-  true colour; or, without satellite data, OpenStreetMap or a plain background.
+  true colour; or, without satellite data, OpenStreetMap (standard or Humanitarian style)
+  or a plain background.
 - An approximate satellite overpass hour at the source (nominal equator-crossing time;
   the real overpass varies by about ±1 h with the swath).
 - A ruler for great-circle distance and bearing (clockwise from north).

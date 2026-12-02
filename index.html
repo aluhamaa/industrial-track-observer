@@ -158,6 +158,9 @@ const BACKGROUNDS = {
   // maps without satellite data (not date dependent)
   osm:      { name: 'OpenStreetMap', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maxNativeZoom: 19,
               attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · plume: HYSPLIT' },
+  osmhot:   { name: 'OpenStreetMap — Humanitarian', url: 'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png', maxNativeZoom: 19,
+              attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, '
+                + 'style <a href="https://www.hotosm.org/">HOT</a>, hosted by <a href="https://openstreetmap.fr/">OSM France</a> · plume: HYSPLIT' },
   plain:    { name: 'None — plain (sea coastlines only)', url: null },
 };
 const isMapBg = key => 'url' in BACKGROUNDS[key];
