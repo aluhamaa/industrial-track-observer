@@ -18,7 +18,8 @@ Web viewer for HYSPLIT dispersion plumes from industrial point sources in north-
   the real overpass varies by about ±1 h with the swath).
 - A ruler for great-circle distance and bearing (clockwise from north).
 - For each MODIS overpass with cloud statistics: the plume and two copies of it shifted
-  50 km at right angles to its main axis (dashed), and a table with the number of valid
+  50 km at right angles to its main axis (dashed; a line with arrows from the source shows the
+  shift directions, as bearings clockwise from north), and a table with the number of valid
   liquid-water pixels and their mean cloud effective radius for the plume, each shift and
   both shifts together, within a chosen circle radius (10–200 km) around the source (the
   shifts use circles moved with them). Liquid water: both MODIS cloud-phase products

@@ -325,6 +325,7 @@ const coastLayer = L.tileLayer(gibsUrl('Coastlines_15m', 'default', 'png', 13), 
 const labelLayer = L.tileLayer(gibsUrl('Reference_Labels_15m', 'default', 'png', 13), { maxNativeZoom: 13, maxZoom: 12, zIndex: 6 });
 const plume = new PlumeLayer().addTo(map);
 const originMarker = L.circleMarker([0, 0], { radius: 5, color: '#fff', weight: 2, fillColor: '#00c2ff', fillOpacity: 1 });
+const shiftLayer = L.layerGroup().addTo(map);   // direction line of the shifted plumes
 
 // ---------- ruler ----------
 // Click to add points, double-click or Esc to finish a line, button (or M) to switch off and clear.
@@ -520,7 +521,7 @@ function render() {
   const cells = currentCells();
   shown = new Map();
   updateOverpassTable();
-  if (!cells) { plume.setData(null, null); $('shifts').checked = false; updateLabels(0, null); return; }
+  if (!cells) { plume.setData(null, null); $('shifts').checked = false; updateShiftLine([]); updateLabels(0, null); return; }
   const [ks, lcs] = cells;
   let nAbove = 0, maxLc = -Infinity;
   for (let n = 0; n < ks.length; n++) {
@@ -530,6 +531,7 @@ function render() {
   const offsets = shiftOffsets();
   plume.setData(cells, contours, offsets);
   $('shifts').checked = offsets.length > 0;    // ticked = shifted plumes are on the map
+  updateShiftLine(offsets);
   updateLabels(nAbove, maxLc);
 }
 
@@ -563,6 +565,32 @@ function shiftVectors(op) {
   });
 }
 // Shifted copies are drawn only for the hour the statistics used for that overpass.
+// Line from the source to where each shifted copy is centred (50 km each way, at right angles
+// to the plume axis), with an arrowhead and the bearing (clockwise from north) at each end.
+const SHIFT_LINE = '#00a3d9';
+function updateShiftLine(offsets) {
+  shiftLayer.clearLayers();
+  if (!offsets.length || !state.show) return;
+  const [lat0, lon0] = index.locations[state.loc].origin;
+  const kmLon = 111 * Math.cos(lat0 * Math.PI / 180);
+  const at = (o, km, sideKm = 0) => {          // point `km` along the shift, `sideKm` to its right
+    const a = o.bearing * Math.PI / 180, f = km / SHIFT_KM;
+    return [lat0 + o.dLat * f - sideKm * Math.sin(a) / 111, lon0 + o.dLon * f + sideKm * Math.cos(a) / kmLon];
+  };
+  const ends = offsets.map(o => at(o, SHIFT_KM));
+  const path = [ends[0], [lat0, lon0], ends[1]];
+  L.polyline(path, { color: '#fff', weight: 5, opacity: 0.85, interactive: false }).addTo(shiftLayer);
+  L.polyline(path, { color: SHIFT_LINE, weight: 2.5, interactive: false }).addTo(shiftLayer);
+  offsets.forEach((o, k) => {
+    L.polygon([ends[k], at(o, SHIFT_KM - 9, 4.5), at(o, SHIFT_KM - 9, -4.5)],
+              { color: '#fff', weight: 1, fillColor: SHIFT_LINE, fillOpacity: 1, interactive: false }).addTo(shiftLayer);
+    L.circleMarker(ends[k], { radius: 0, opacity: 0, interactive: false }).addTo(shiftLayer)
+      .bindTooltip(`${SHIFT_KM} km ${compass(o.bearing)} (${Math.round(o.bearing)}°)`,
+                   { permanent: true, direction: o.dLon >= 0 ? 'right' : 'left', offset: [o.dLon >= 0 ? 6 : -6, 0],
+                     className: 'ruler-label' });
+  });
+  if (map.hasLayer(originMarker)) originMarker.bringToFront();   // keep the source visible
+}
 function shiftOffsets() {
   const op = currentOverpass();
   if (!op || !state.shifts || state.mode !== 'hour' || state.hour !== op.hour) return [];
@@ -726,7 +754,7 @@ function setLocation(loc, date, recenter = true) {
   setDate(d, recenter);
 }
 function setShow(on) {
-  state.show = on; $('show').checked = on; plume.redraw(); writeHash();
+  state.show = on; $('show').checked = on; plume.redraw(); updateShiftLine(shiftOffsets()); writeHash();
 }
 function syncStyleControls() {
   $('stepRow').style.display = state.style === 'cells' ? 'none' : '';
