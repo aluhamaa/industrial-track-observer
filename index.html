@@ -571,10 +571,10 @@ function shiftVectors(op) {
 }
 // Shifted copies are drawn only for the hour the statistics used for that overpass.
 // Main axis of the plume as the statistics computed it (plume_direction: the long axis of the
-// plume pixels within 50 km of the source), drawn as a thin line from the source.  The axis has
-// no front or back, so the line points to the side where the drawn plume lies and reaches as
-// far as the plume does along it (at least 50, at most 200 km).  Shown with the shifted plumes.
-const AXIS_LINE = '#00a3d9';
+// plume pixels within 50 km of the source), drawn as a thin AXIS_KM line from the source.  The
+// axis has no front or back, so the line points to the side where the drawn plume lies.
+// Shown with the shifted plumes.
+const AXIS_LINE = '#00a3d9', AXIS_KM = 100;
 function updateAxisLine(offsets) {
   shiftLayer.clearLayers();
   const op = currentOverpass();
@@ -582,17 +582,13 @@ function updateAxisLine(offsets) {
   const [lat0, lon0] = index.locations[state.loc].origin;
   const kmLon = 111 * Math.cos(lat0 * Math.PI / 180);
   let a = op.direction * Math.PI / 180, sum = 0;
-  const along = [];
   for (const k of shown.keys()) {
     const i = Math.floor(k / grid.nlon), j = k - i * grid.nlon;
     const dy = (grid.lat0 + i * grid.dlat - lat0) * 111, dx = (grid.lon0 + j * grid.dlon - lon0) * kmLon;
-    const d = dx * Math.sin(a) + dy * Math.cos(a);
-    along.push(d); sum += d;
+    sum += dx * Math.sin(a) + dy * Math.cos(a);
   }
   if (sum < 0) a += Math.PI;
-  const reach = along.reduce((m, d) => Math.max(m, sum < 0 ? -d : d), 0);
-  const len = Math.min(200, Math.max(50, reach));
-  const path = [[lat0, lon0], [lat0 + len * Math.cos(a) / 111, lon0 + len * Math.sin(a) / kmLon]];
+  const path = [[lat0, lon0], [lat0 + AXIS_KM * Math.cos(a) / 111, lon0 + AXIS_KM * Math.sin(a) / kmLon]];
   L.polyline(path, { color: '#fff', weight: 3.5, opacity: 0.8, interactive: false }).addTo(shiftLayer);
   L.polyline(path, { color: AXIS_LINE, weight: 1.5, interactive: false }).addTo(shiftLayer);
   if (map.hasLayer(originMarker)) originMarker.bringToFront();   // keep the source visible
