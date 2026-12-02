@@ -571,10 +571,10 @@ function shiftVectors(op) {
 }
 // Shifted copies are drawn only for the hour the statistics used for that overpass.
 // Main axis of the plume as the statistics computed it (plume_direction: the long axis of the
-// plume pixels within 50 km of the source), drawn as a thin AXIS_KM line from the source.  The
+// plume pixels within 50 km of the source), drawn as a thin line over those 50 km.  The
 // axis has no front or back, so the line points to the side where the drawn plume lies.
 // Shown with the shifted plumes.
-const AXIS_LINE = '#00a3d9', AXIS_KM = 100;
+const AXIS_LINE = '#00a3d9', AXIS_KM = 50;   // the distance the direction is computed over
 function updateAxisLine(offsets) {
   shiftLayer.clearLayers();
   const op = currentOverpass();
