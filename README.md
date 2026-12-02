@@ -19,11 +19,12 @@ Web viewer for HYSPLIT dispersion plumes from industrial point sources in north-
 - A ruler for great-circle distance and bearing (clockwise from north).
 - For each MODIS overpass with cloud statistics: the plume and two copies of it shifted
   50 km at right angles to its main axis (dashed; a line with arrows from the source shows the
-  shift directions, as bearings clockwise from north), and a table with the number of valid
-  liquid-water pixels and their mean cloud effective radius for the plume, each shift and
-  both shifts together, within a chosen circle radius (10–200 km) around the source (the
-  shifts use circles moved with them). Liquid water: both MODIS cloud-phase products
-  liquid. The plume is HYSPLIT at the hour the statistics used.
+  shift directions, as bearings clockwise from north), and a table with, for each distance
+  ring around the source (0–10, 10–20, …, 150–200 km), the number of valid liquid-water
+  pixels and their mean cloud effective radius for the plume and for both shifts together
+  (in rings around their moved centres), and Δ = plume − shifted, in µm or as ln CER
+  (Δln = ln plume − ln shifted). Liquid water: both MODIS cloud-phase products liquid.
+  The plume is HYSPLIT at the hour the statistics used.
 
 Data currently included: all four sources, 2018–2019.
 
@@ -45,8 +46,8 @@ i.e. 0.05-decade steps (±6 %).
 
 `data/overpass_index.json` lists the months with overpass numbers, and
 `data/<source>/<YYYY-MM>.overpasses.json.gz` holds, per overpass, its time, the HYSPLIT hour
-used, the plume's main axis (clockwise from north) and, per circle radius, the pixel count and
-mean effective radius of the plume, the two shifts and both shifts. No other statistics are
+used, the plume's main axis (clockwise from north) and, per distance ring, the pixel count and
+mean effective radius of the plume and of both shifts together. No other statistics are
 published.
 
 ## Credits
