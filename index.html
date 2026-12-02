@@ -520,14 +520,16 @@ function render() {
   const cells = currentCells();
   shown = new Map();
   updateOverpassTable();
-  if (!cells) { plume.setData(null, null); updateLabels(0, null); return; }
+  if (!cells) { plume.setData(null, null); $('shifts').checked = false; updateLabels(0, null); return; }
   const [ks, lcs] = cells;
   let nAbove = 0, maxLc = -Infinity;
   for (let n = 0; n < ks.length; n++) {
     if (lcs[n] >= state.thr - 1e-9) { nAbove++; shown.set(ks[n], lcs[n]); if (lcs[n] > maxLc) maxLc = lcs[n]; }
   }
   const contours = state.style === 'cells' ? null : computeContours(ks, lcs, maxLc);
-  plume.setData(cells, contours, shiftOffsets());
+  const offsets = shiftOffsets();
+  plume.setData(cells, contours, offsets);
+  $('shifts').checked = offsets.length > 0;    // ticked = shifted plumes are on the map
   updateLabels(nAbove, maxLc);
 }
 
@@ -581,9 +583,20 @@ async function loadDayOverpasses(loc, date) {
   sel.innerHTML = '';
   sel.add(new Option(dayOps.length ? '— choose an overpass —' : 'no overpass with statistics', ''));
   for (const o of dayOps) sel.add(new Option(`${opTime(o)} UTC`, opTime(o)));
-  sel.disabled = !dayOps.length;
+  sel.disabled = $('shifts').disabled = $('radius').disabled = !dayOps.length;
   sel.value = state.op || '';
   return true;
+}
+// Turning the shifted plumes on needs an overpass at its statistics hour: with none chosen, or at
+// another hour, take the overpass nearest the hour shown and go to its hour.
+function setShifts(on) {
+  state.shifts = on; $('shifts').checked = on;
+  const op = currentOverpass() || dayOps.reduce((best, o) =>
+    !best || Math.abs(o.hour - state.hour) < Math.abs(best.hour - state.hour) ? o : best, null);
+  if (on && op && (op !== currentOverpass() || state.mode !== 'hour' || state.hour !== op.hour)) {
+    selectOverpass(opTime(op)); $('opSel').value = state.op; return;
+  }
+  render(); writeHash();
 }
 function selectOverpass(time) {
   state.op = time || null;
@@ -596,7 +609,8 @@ function updateOverpassTable() {
   const op = currentOverpass(), table = $('opTable'), note = $('opNote');
   if (!op || !opMeta) {
     table.innerHTML = '';
-    note.textContent = dayOps.length ? 'Choose an overpass to show its shifted plumes and numbers.' : '';
+    note.textContent = dayOps.length ? 'Choose an overpass (or tick Shifted) to show its shifted plumes and numbers.'
+      : 'No MODIS overpass with statistics on this day.';
     return;
   }
   const ri = opMeta.radii_km.indexOf(state.radius), [a, b] = shiftVectors(op);
@@ -764,7 +778,7 @@ function bindControls() {
   $('radius').value = String(state.radius);
   $('radius').onchange = e => { state.radius = +e.target.value; updateOverpassTable(); writeHash(); };
   $('opSel').onchange = e => selectOverpass(e.target.value);
-  $('shifts').onchange = e => { state.shifts = e.target.checked; render(); writeHash(); };
+  $('shifts').onchange = e => setShifts(e.target.checked);
   $('coast').onchange = e => e.target.checked ? coastLayer.addTo(map) : coastLayer.remove();
   $('labels').onchange = e => e.target.checked ? labelLayer.addTo(map) : labelLayer.remove();
   document.addEventListener('keydown', e => {
@@ -777,9 +791,7 @@ function bindControls() {
     else if (e.key === ' ' && !t.matches('button')) { e.preventDefault(); togglePlay(); }
     else if ((e.key === 'p' || e.key === 'P') && !e.metaKey && !e.ctrlKey) setShow(!state.show);
     else if ((e.key === 'm' || e.key === 'M') && !e.metaKey && !e.ctrlKey) ruler.toggle();
-    else if ((e.key === 's' || e.key === 'S') && !e.metaKey && !e.ctrlKey) {
-      state.shifts = !state.shifts; $('shifts').checked = state.shifts; render(); writeHash();
-    }
+    else if ((e.key === 's' || e.key === 'S') && !e.metaKey && !e.ctrlKey && dayOps.length) setShifts(!state.shifts);
     else if (e.key === 'Escape') ruler.escape();
   });
   map.on('mousemove', e => {
