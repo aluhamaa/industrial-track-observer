@@ -1,0 +1,19 @@
+Copyright (c) 2026 Andres Luhamaa. All rights reserved.
+
+This repository, including the web page (index.html) and the HYSPLIT dispersion data in data/,
+is not licensed for reuse. You may view and use the published website
+(https://aluhamaa.github.io/industrial-track-observer/) for personal, non-commercial purposes.
+No other permission is granted: you may not copy, modify, redistribute, publish or create
+derivative works from any part of this repository, in whole or in part, without the prior
+written permission of the copyright holder. To request permission, contact the author via
+GitHub (https://github.com/aluhamaa).
+
+Third-party material is not covered by this notice and remains under its own terms:
+- Satellite imagery and reference layers are loaded at view time from NASA GIBS
+  (https://earthdata.nasa.gov/gibs) and are not part of this repository.
+- Map tiles are loaded from OpenStreetMap (© OpenStreetMap contributors, ODbL).
+- The Leaflet (BSD 2-Clause) and d3 (ISC) libraries are loaded from public CDNs.
+
+THE WEBSITE AND DATA ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
+IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM
+THE USE OF THE WEBSITE OR DATA.

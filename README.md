@@ -39,3 +39,9 @@ i.e. 0.05-decade steps (±6 %).
 Satellite imagery: NASA Global Imagery Browse Services (GIBS), part of NASA's ESDIS.
 Map data © OpenStreetMap contributors. Dispersion: NOAA HYSPLIT model runs.
 Built with [Leaflet](https://leafletjs.com) and [d3-contour](https://github.com/d3/d3-contour).
+
+## Licence
+
+© 2026 Andres Luhamaa. All rights reserved — the page and data may be viewed on the website but
+not copied, modified or redistributed without permission. See [LICENSE](LICENSE); third-party
+imagery, map tiles and libraries remain under their own terms.
