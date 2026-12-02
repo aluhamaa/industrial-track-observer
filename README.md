@@ -17,13 +17,20 @@ Web viewer for HYSPLIT dispersion plumes from industrial point sources in north-
 - An approximate satellite overpass hour at the source (nominal equator-crossing time;
   the real overpass varies by about ±1 h with the swath).
 - A ruler for great-circle distance and bearing (clockwise from north).
+- For each MODIS overpass with cloud statistics: the plume and two copies of it shifted
+  50 km at right angles to its main axis (dashed), and a table with the number of valid
+  liquid-water pixels and their mean cloud effective radius for the plume, each shift and
+  both shifts together, within a chosen circle radius (10–200 km) around the source (the
+  shifts use circles moved with them). Liquid water: both MODIS cloud-phase products
+  liquid. The plume is HYSPLIT at the hour the statistics used.
 
 Data currently included: all four sources, 2018–2019.
 
 ## Usage
 
-Pick a source and date in the panel. Keys: ←/→ hour, PageUp/PageDown day, space play/pause,
-P plume on/off, M ruler, Esc finish a ruler line. The view is stored in the URL, e.g.
+Pick a source and date in the panel, and an overpass for its numbers. Keys: ←/→ hour,
+PageUp/PageDown day, space play/pause, P plume on/off, S shifted plumes on/off, M ruler,
+Esc finish a ruler line. The view is stored in the URL, e.g.
 `#loc=cherepovets&date=2018-07-16&h=8&bg=terra&style=lines`, so it can be bookmarked or shared.
 
 To run locally: `python -m http.server 8765` in this folder, then open http://127.0.0.1:8765/.
@@ -34,6 +41,12 @@ To run locally: `python -m http.server 8765` in this folder, then open http://12
 holds one month of daily HYSPLIT runs. Only non-zero cells are stored: per hourly frame a
 delta-encoded flat cell index (`k = i * nlon + j`) and `round(20 * log10(concentration))`,
 i.e. 0.05-decade steps (±6 %).
+
+`data/overpass_index.json` lists the months with overpass numbers, and
+`data/<source>/<YYYY-MM>.overpasses.json.gz` holds, per overpass, its time, the HYSPLIT hour
+used, the plume's main axis (clockwise from north) and, per circle radius, the pixel count and
+mean effective radius of the plume, the two shifts and both shifts. No other statistics are
+published.
 
 ## Credits
 

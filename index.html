@@ -63,6 +63,13 @@
                  font: 11px system-ui, sans-serif; color: #111; }
   .ruler-label::before { display: none; }
   .leaflet-zoom-anim .plume-canvas { visibility: hidden; }
+  #opTable { width: 100%; border-collapse: collapse; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
+  #opTable th, #opTable td { padding: 2px 4px; border-bottom: 1px solid var(--line); text-align: right; }
+  #opTable th:first-child, #opTable td:first-child { text-align: left; }
+  #opTable th { color: var(--muted); font-weight: 500; }
+  #opTable .swatch { display: inline-block; width: 18px; border-top: 2px solid var(--fg); margin-right: 5px;
+                     vertical-align: middle; }
+  #opTable .swatch.dashed { border-top-style: dashed; }
   @media (max-width: 600px) {
     #panel { top: auto; bottom: 10px; left: 16px; right: 16px; width: auto; max-height: 45%; }
   }
@@ -137,6 +144,24 @@
     <label><input type="checkbox" id="coast" checked> coastlines</label>
     <label><input type="checkbox" id="labels"> labels</label>
   </div>
+  <div id="opSection" hidden>
+    <hr>
+    <div class="row">
+      <label for="opSel">Overpass</label>
+      <select id="opSel"></select>
+    </div>
+    <div class="row">
+      <label>Shifted</label>
+      <label><input type="checkbox" id="shifts" checked> plume ±50 km</label>
+      <span class="note">(S)</span>
+    </div>
+    <div class="row">
+      <label for="radius">Radius</label>
+      <select id="radius"></select>
+    </div>
+    <table id="opTable"></table>
+    <div id="opNote" class="note"></div>
+  </div>
   <div id="status" class="note"></div>
   <div id="hover" class="note"></div>
 </div>
@@ -171,9 +196,15 @@ const NCOL = 64;
 
 const $ = id => document.getElementById(id);
 const state = { loc: null, date: null, hour: 8, bg: 'terra', mode: 'hour',
-                thr: -13, vmax: -11.5, opacity: 0.9, show: true, style: 'lines', step: 0.5 };
+                thr: -13, vmax: -11.5, opacity: 0.9, show: true, style: 'lines', step: 0.5,
+                op: null, radius: 50, shifts: true };   // op: selected overpass, 'HH:MM' UTC
 let index = null;               // data/index.json
 const monthCache = new Map();   // "loc/YYYY-MM" -> Promise<month json>
+let overpassIndex = null;       // data/overpass_index.json: {location: [months]}, or null
+const opCache = new Map();      // "loc/YYYY-MM" -> Promise<overpass month json>
+let dayOps = [];                // overpasses of the current day (export_overpass_summary.py)
+let opMeta = null;              // the month file's fields other than the overpasses
+const SHIFT_KM = 50;
 let day = null;                 // current day record (or null)
 let grid = null, valueScale = 20;
 let shown = new Map();          // k -> log10 c of the cells currently drawn (for hover)
@@ -207,9 +238,12 @@ const PlumeLayer = L.Layer.extend({
     L.DomUtil.remove(this._canvas);
     map.off('moveend zoomend resize viewreset', this.redraw, this);
   },
-  // cells: [ks, lcs] or null; contours: [{value, polygons: [[[lon, lat], ...] rings]}] or null
-  setData(cells, contours) { this._ks = cells && cells[0]; this._lcs = cells && cells[1];
-                             this._contours = contours; this.redraw(); },
+  // cells: [ks, lcs] or null; contours: [{value, polygons: [[[lon, lat], ...] rings]}] or null;
+  // offsets: [{dLat, dLon}] of shifted copies, drawn dashed (cells: fainter)
+  setData(cells, contours, offsets = []) {
+    this._ks = cells && cells[0]; this._lcs = cells && cells[1];
+    this._contours = contours; this._offsets = offsets; this.redraw();
+  },
   redraw() {
     const map = this._map; if (!map) return;
     const size = map.getSize(), dpr = window.devicePixelRatio || 1, cv = this._canvas;
@@ -224,12 +258,19 @@ const PlumeLayer = L.Layer.extend({
     const z = map.getZoom(), off = map.getPixelOrigin().add(topLeft);
     const xOf = lon => map.project([0, lon], z).x - off.x;
     const yOf = lat => map.project([lat, 0], z).y - off.y;
+    // shifted copies first, so the plume itself stays on top
+    for (const o of this._offsets || []) {
+      const sx = lon => xOf(lon + o.dLon), sy = lat => yOf(lat + o.dLat);
+      if (state.style === 'cells') this._drawCells(ctx, size, sx, sy, 0.45);
+      else this._drawContours(ctx, sx, sy, true);
+    }
     if (state.style === 'cells') this._drawCells(ctx, size, xOf, yOf);
     else this._drawContours(ctx, xOf, yOf);
   },
-  _drawContours(ctx, xOf, yOf) {
+  _drawContours(ctx, xOf, yOf, dashed = false) {
     if (!this._contours) return;
     const filled = state.style === 'filled';
+    ctx.setLineDash(dashed ? [7, 5] : []);
     for (const c of this._contours) {          // ascending level: higher levels drawn on top
       ctx.beginPath();
       for (const polygon of c.polygons) for (const ring of polygon) {
@@ -237,15 +278,16 @@ const PlumeLayer = L.Layer.extend({
         ctx.closePath();
       }
       const colour = COLOURS[colourIndex(c.value)];
-      if (filled) { ctx.globalAlpha = state.opacity * 0.22; ctx.fillStyle = colour; ctx.fill('evenodd'); }
+      if (filled) { ctx.globalAlpha = state.opacity * (dashed ? 0.11 : 0.22); ctx.fillStyle = colour; ctx.fill('evenodd'); }
       ctx.lineJoin = 'round';
       ctx.globalAlpha = state.opacity * 0.7; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3.5; ctx.stroke();
       ctx.globalAlpha = state.opacity; ctx.strokeStyle = colour; ctx.lineWidth = 1.8; ctx.stroke();
     }
+    ctx.setLineDash([]);
   },
-  _drawCells(ctx, size, xOf, yOf) {
+  _drawCells(ctx, size, xOf, yOf, alpha = 1) {
     if (!this._ks) return;
-    ctx.globalAlpha = state.opacity;
+    ctx.globalAlpha = state.opacity * alpha;
     const yCache = new Map(), xCache = new Map();
     const rowY = i => { let v = yCache.get(i); if (v === undefined) {
       const lat = grid.lat0 + i * grid.dlat;
@@ -477,6 +519,7 @@ function computeContours(ks, lcs, maxLc) {
 function render() {
   const cells = currentCells();
   shown = new Map();
+  updateOverpassTable();
   if (!cells) { plume.setData(null, null); updateLabels(0, null); return; }
   const [ks, lcs] = cells;
   let nAbove = 0, maxLc = -Infinity;
@@ -484,8 +527,93 @@ function render() {
     if (lcs[n] >= state.thr - 1e-9) { nAbove++; shown.set(ks[n], lcs[n]); if (lcs[n] > maxLc) maxLc = lcs[n]; }
   }
   const contours = state.style === 'cells' ? null : computeContours(ks, lcs, maxLc);
-  plume.setData(cells, contours);
+  plume.setData(cells, contours, shiftOffsets());
   updateLabels(nAbove, maxLc);
+}
+
+// ---------- overpasses: shifted plumes and summary numbers ----------
+// For each MODIS overpass the statistics compare the plume with copies of it moved 50 km at
+// right angles to its main axis (`direction`, clockwise from north): shift A towards
+// direction + 90°, shift B towards direction − 90°.  Only the number of valid liquid-water
+// pixels and their mean effective radius are published, per region and circle radius.
+const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+const compass = deg => COMPASS[Math.round(((deg % 360) + 360) % 360 / 22.5) % 16];
+const opTime = o => o.time.slice(11, 16);
+const currentOverpass = () => dayOps.find(o => opTime(o) === state.op) || null;
+
+function loadOverpassMonth(loc, month) {
+  const key = `${loc}/${month}`;
+  if (!opCache.has(key)) {
+    const p = fetchJson(`${DATA}/${loc}/${month}.overpasses.json.gz`);
+    p.catch(() => opCache.delete(key));
+    opCache.set(key, p);
+  }
+  return opCache.get(key);
+}
+// Bearings of the two shifts, and the shift as a lat/lon offset (same flat-earth step as
+// gu5.shift_mask_perpendicular: 111 km per degree of latitude, × cos(lat) for longitude).
+function shiftVectors(op) {
+  if (!op || op.direction == null) return [];
+  const lat0 = index.locations[state.loc].origin[0] * Math.PI / 180;
+  return [90, -90].map(turn => {
+    const bearing = ((op.direction + turn) % 360 + 360) % 360, a = bearing * Math.PI / 180;
+    return { bearing, dLat: SHIFT_KM * Math.cos(a) / 111, dLon: SHIFT_KM * Math.sin(a) / (111 * Math.cos(lat0)) };
+  });
+}
+// Shifted copies are drawn only for the hour the statistics used for that overpass.
+function shiftOffsets() {
+  const op = currentOverpass();
+  if (!op || !state.shifts || state.mode !== 'hour' || state.hour !== op.hour) return [];
+  return shiftVectors(op);
+}
+async function loadDayOverpasses(loc, date) {
+  dayOps = []; opMeta = null;
+  const month = date.slice(0, 7);
+  if (overpassIndex && (overpassIndex[loc] || []).includes(month)) {
+    try {
+      const m = await loadOverpassMonth(loc, month);
+      if (state.date !== date || state.loc !== loc) return false;
+      ({ overpasses: dayOps, ...opMeta } = { ...m, overpasses: m.overpasses.filter(o => o.time.startsWith(date)) });
+    } catch (err) { /* no summary for this month: the section says so */ }
+  }
+  if (!dayOps.some(o => opTime(o) === state.op)) state.op = null;
+  const sel = $('opSel');
+  sel.innerHTML = '';
+  sel.add(new Option(dayOps.length ? '— choose an overpass —' : 'no overpass with statistics', ''));
+  for (const o of dayOps) sel.add(new Option(`${opTime(o)} UTC`, opTime(o)));
+  sel.disabled = !dayOps.length;
+  sel.value = state.op || '';
+  return true;
+}
+function selectOverpass(time) {
+  state.op = time || null;
+  const op = currentOverpass();
+  if (op) { stopPlay(); state.mode = 'hour'; document.querySelector('input[name=mode][value=hour]').checked = true;
+            state.hour = op.hour; $('hour').value = op.hour; }
+  render(); writeHash();
+}
+function updateOverpassTable() {
+  const op = currentOverpass(), table = $('opTable'), note = $('opNote');
+  if (!op || !opMeta) {
+    table.innerHTML = '';
+    note.textContent = dayOps.length ? 'Choose an overpass to show its shifted plumes and numbers.' : '';
+    return;
+  }
+  const ri = opMeta.radii_km.indexOf(state.radius), [a, b] = shiftVectors(op);
+  const rows = [['Plume', 0, false],
+                [a ? `Shifted ${SHIFT_KM} km ${compass(a.bearing)}` : 'Shift A', 1, true],
+                [b ? `Shifted ${SHIFT_KM} km ${compass(b.bearing)}` : 'Shift B', 2, true],
+                ['Both shifts', 3, null]];
+  const fmtN = n => n.toLocaleString('en-US'), fmtM = m => m == null ? '–' : m.toFixed(2);
+  table.innerHTML = `<tr><th>Region</th><th>Pixels</th><th>Mean CER (${opMeta.units})</th></tr>` +
+    rows.map(([label, k, dashed]) => `<tr><td>${dashed === null ? '' :
+      `<span class="swatch${dashed ? ' dashed' : ''}"></span>`}${label}</td>` +
+      `<td>${fmtN(op.n[ri][k])}</td><td>${fmtM(op.mean[ri][k])}</td></tr>`).join('');
+  const hourText = `${pad(op.hour)}:00–${pad((op.hour + 1) % 24)}:00 UTC`;
+  note.textContent = `MODIS liquid-water pixels (${opMeta.liquid === 'both' ? 'both cloud-phase products liquid' : opMeta.liquid}) ` +
+    `within ${state.radius} km of the source; the shifts use circles moved with them. ` +
+    `Plume: HYSPLIT ${hourText}, the hour the statistics used.` +
+    (state.mode !== 'hour' || state.hour !== op.hour ? ' Shifted plumes are drawn only at that hour.' : '');
 }
 
 function updateLabels(nAbove, maxLc) {
@@ -532,7 +660,8 @@ function updateBackground() {
 function writeHash() {
   const s = state;
   history.replaceState(null, '', `#loc=${s.loc}&date=${s.date}&h=${s.hour}&bg=${s.bg}&mode=${s.mode}` +
-    `&thr=${s.thr}&vmax=${s.vmax}&style=${s.style}&step=${s.step}&plume=${s.show ? 1 : 0}`);
+    `&thr=${s.thr}&vmax=${s.vmax}&style=${s.style}&step=${s.step}&plume=${s.show ? 1 : 0}` +
+    (s.op ? `&op=${s.op.replace(':', '')}` : '') + `&r=${s.radius}&shifts=${s.shifts ? 1 : 0}`);
 }
 async function setDate(date, recenter = false) {
   state.date = date;
@@ -552,6 +681,8 @@ async function setDate(date, recenter = false) {
       return;
     }
   }
+  if (!(await loadDayOverpasses(loc, date))) return;          // a newer request won
+  $('opSection').hidden = !(overpassIndex && overpassIndex[loc]);
   if (day) originMarker.setLatLng(day.origin).addTo(map);
   if (recenter && entry.origin) map.setView(entry.origin, map.getZoom());
   render(); writeHash();
@@ -598,7 +729,8 @@ function togglePlay() {
 function readHash() {
   const p = new URLSearchParams(location.hash.slice(1)), out = {};
   for (const k of ['loc', 'date', 'bg', 'mode', 'style']) if (p.get(k)) out[k] = p.get(k);
-  for (const k of ['h', 'thr', 'vmax', 'step', 'plume']) if (p.get(k) !== null && !isNaN(+p.get(k))) out[k] = +p.get(k);
+  for (const k of ['h', 'thr', 'vmax', 'step', 'plume', 'r', 'shifts']) if (p.get(k) !== null && !isNaN(+p.get(k))) out[k] = +p.get(k);
+  if (/^\d{4}$/.test(p.get('op') || '')) out.op = `${p.get('op').slice(0, 2)}:${p.get('op').slice(2)}`;
   return out;
 }
 function bindControls() {
@@ -628,6 +760,11 @@ function bindControls() {
   $('step').onchange = e => { state.step = +e.target.value; render(); writeHash(); };
   $('show').checked = state.show; $('style').value = state.style; $('step').value = String(state.step);
   syncStyleControls();
+  for (const r of [10, 20, 30, 40, 50, 100, 150, 200]) $('radius').add(new Option(`${r} km`, String(r)));
+  $('radius').value = String(state.radius);
+  $('radius').onchange = e => { state.radius = +e.target.value; updateOverpassTable(); writeHash(); };
+  $('opSel').onchange = e => selectOverpass(e.target.value);
+  $('shifts').onchange = e => { state.shifts = e.target.checked; render(); writeHash(); };
   $('coast').onchange = e => e.target.checked ? coastLayer.addTo(map) : coastLayer.remove();
   $('labels').onchange = e => e.target.checked ? labelLayer.addTo(map) : labelLayer.remove();
   document.addEventListener('keydown', e => {
@@ -640,6 +777,9 @@ function bindControls() {
     else if (e.key === ' ' && !t.matches('button')) { e.preventDefault(); togglePlay(); }
     else if ((e.key === 'p' || e.key === 'P') && !e.metaKey && !e.ctrlKey) setShow(!state.show);
     else if ((e.key === 'm' || e.key === 'M') && !e.metaKey && !e.ctrlKey) ruler.toggle();
+    else if ((e.key === 's' || e.key === 'S') && !e.metaKey && !e.ctrlKey) {
+      state.shifts = !state.shifts; $('shifts').checked = state.shifts; render(); writeHash();
+    }
     else if (e.key === 'Escape') ruler.escape();
   });
   map.on('mousemove', e => {
@@ -665,6 +805,8 @@ async function init() {
   }
   const locs = Object.keys(index.locations);
   if (!locs.length) { $('status').textContent = 'index.json lists no locations.'; return; }
+  try { overpassIndex = await fetchJson(`${DATA}/overpass_index.json`); }
+  catch (err) { overpassIndex = null; }        // optional: without it the overpass section stays hidden
   locs.forEach(l => $('loc').add(new Option(l, l)));
   const h = readHash();
   applyHash(h);
@@ -685,10 +827,14 @@ function applyHash(h) {
   if (['lines', 'filled', 'cells'].includes(h.style)) state.style = h.style;
   if ([1, 0.5, 0.25].includes(h.step)) state.step = h.step;
   if (h.plume !== undefined) state.show = h.plume !== 0;
+  if ([10, 20, 30, 40, 50, 100, 150, 200].includes(h.r)) state.radius = h.r;
+  if (h.shifts !== undefined) state.shifts = h.shifts !== 0;
+  if (h.op !== undefined) state.op = h.op;     // kept only if that day has this overpass
 }
 function syncControls() {
   $('thr').value = state.thr; $('vmax').value = state.vmax; $('hour').value = state.hour;
   $('bg').value = state.bg; $('show').checked = state.show;
+  $('radius').value = String(state.radius); $('shifts').checked = state.shifts;
   $('style').value = state.style; $('step').value = String(state.step);
   document.querySelector(`input[name=mode][value=${state.mode}]`).checked = true;
   syncStyleControls(); updateLegend();
@@ -704,7 +850,12 @@ function onHashChange() {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(h.date || '') ? h.date : state.date;
   if (loc !== prev.loc) setLocation(loc, date);
   else if (date !== prev.date) setLocation(loc, date, false);
-  else { if (state.bg !== prev.bg) updateBackground(); render(); writeHash(); }
+  else {
+    if (!dayOps.some(o => opTime(o) === state.op)) state.op = null;
+    $('opSel').value = state.op || '';
+    if (state.bg !== prev.bg) updateBackground();
+    render(); writeHash();
+  }
 }
 init();
 </script>
