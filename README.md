@@ -17,9 +17,9 @@ Web viewer for HYSPLIT dispersion plumes from industrial point sources in north-
 - An approximate satellite overpass hour at the source (nominal equator-crossing time;
   the real overpass varies by about ±1 h with the swath).
 - A ruler for great-circle distance and bearing (clockwise from north).
-- For each MODIS overpass with cloud statistics: the plume and two copies of it shifted
-  50 km at right angles to its main axis (dashed; a line with arrows from the source shows the
-  shift directions, as bearings clockwise from north), and a table with, for each distance
+- With *Shifted* on (it stays on when the date changes), for each MODIS overpass with cloud
+  statistics: the plume and two copies of it shifted 50 km at right angles to its main axis
+  (dashed), a thin line along that axis from the source, and a table with, for each distance
   ring around the source (0–10, 10–20, …, 150–200 km), the number of valid liquid-water
   pixels and their mean cloud effective radius for the plume and for both shifts together
   (in rings around their moved centres), and Δ = plume − shifted, in µm or as ln CER

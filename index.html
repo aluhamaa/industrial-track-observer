@@ -159,7 +159,7 @@
       <label><input type="checkbox" id="shifts" checked> plume ±50 km</label>
       <span class="note">(S)</span>
     </div>
-    <div class="row">
+    <div class="row" id="scaleRow">
       <label>Units</label>
       <label><input type="radio" name="scale" value="abs" checked> absolute</label>
       <label><input type="radio" name="scale" value="ln"> ln</label>
@@ -202,7 +202,7 @@ const NCOL = 64;
 const $ = id => document.getElementById(id);
 const state = { loc: null, date: null, hour: 8, bg: 'terra', mode: 'hour',
                 thr: -13, vmax: -11.5, opacity: 0.9, show: true, style: 'lines', step: 0.5,
-                op: null, scale: 'abs', shifts: true };   // op: selected overpass, 'HH:MM' UTC
+                op: null, scale: 'abs', shifts: false };  // op: selected overpass, 'HH:MM' UTC
 let index = null;               // data/index.json
 const monthCache = new Map();   // "loc/YYYY-MM" -> Promise<month json>
 let overpassIndex = null;       // data/overpass_index.json: {location: [months]}, or null
@@ -330,7 +330,7 @@ const coastLayer = L.tileLayer(gibsUrl('Coastlines_15m', 'default', 'png', 13), 
 const labelLayer = L.tileLayer(gibsUrl('Reference_Labels_15m', 'default', 'png', 13), { maxNativeZoom: 13, maxZoom: 12, zIndex: 6 });
 const plume = new PlumeLayer().addTo(map);
 const originMarker = L.circleMarker([0, 0], { radius: 5, color: '#fff', weight: 2, fillColor: '#00c2ff', fillOpacity: 1 });
-const shiftLayer = L.layerGroup().addTo(map);   // direction line of the shifted plumes
+const shiftLayer = L.layerGroup().addTo(map);   // plume axis line, shown with the shifted plumes
 
 // ---------- ruler ----------
 // Click to add points, double-click or Esc to finish a line, button (or M) to switch off and clear.
@@ -526,7 +526,7 @@ function render() {
   const cells = currentCells();
   shown = new Map();
   updateOverpassTable();
-  if (!cells) { plume.setData(null, null); $('shifts').checked = false; updateShiftLine([]); updateLabels(0, null); return; }
+  if (!cells) { plume.setData(null, null); updateAxisLine([]); updateLabels(0, null); return; }
   const [ks, lcs] = cells;
   let nAbove = 0, maxLc = -Infinity;
   for (let n = 0; n < ks.length; n++) {
@@ -535,8 +535,7 @@ function render() {
   const contours = state.style === 'cells' ? null : computeContours(ks, lcs, maxLc);
   const offsets = shiftOffsets();
   plume.setData(cells, contours, offsets);
-  $('shifts').checked = offsets.length > 0;    // ticked = shifted plumes are on the map
-  updateShiftLine(offsets);
+  updateAxisLine(offsets);
   updateLabels(nAbove, maxLc);
 }
 
@@ -571,30 +570,31 @@ function shiftVectors(op) {
   });
 }
 // Shifted copies are drawn only for the hour the statistics used for that overpass.
-// Line from the source to where each shifted copy is centred (50 km each way, at right angles
-// to the plume axis), with an arrowhead and the bearing (clockwise from north) at each end.
-const SHIFT_LINE = '#00a3d9';
-function updateShiftLine(offsets) {
+// Main axis of the plume as the statistics computed it (plume_direction: the long axis of the
+// plume pixels within 50 km of the source), drawn as a thin line from the source.  The axis has
+// no front or back, so the line points to the side where the drawn plume lies and reaches as
+// far as the plume does along it (at least 50, at most 200 km).  Shown with the shifted plumes.
+const AXIS_LINE = '#00a3d9';
+function updateAxisLine(offsets) {
   shiftLayer.clearLayers();
-  if (!offsets.length || !state.show) return;
+  const op = currentOverpass();
+  if (!offsets.length || !state.show || !op || op.direction == null || !grid) return;
   const [lat0, lon0] = index.locations[state.loc].origin;
   const kmLon = 111 * Math.cos(lat0 * Math.PI / 180);
-  const at = (o, km, sideKm = 0) => {          // point `km` along the shift, `sideKm` to its right
-    const a = o.bearing * Math.PI / 180, f = km / SHIFT_KM;
-    return [lat0 + o.dLat * f - sideKm * Math.sin(a) / 111, lon0 + o.dLon * f + sideKm * Math.cos(a) / kmLon];
-  };
-  const ends = offsets.map(o => at(o, SHIFT_KM));
-  const path = [ends[0], [lat0, lon0], ends[1]];
-  L.polyline(path, { color: '#fff', weight: 5, opacity: 0.85, interactive: false }).addTo(shiftLayer);
-  L.polyline(path, { color: SHIFT_LINE, weight: 2.5, interactive: false }).addTo(shiftLayer);
-  offsets.forEach((o, k) => {
-    L.polygon([ends[k], at(o, SHIFT_KM - 9, 4.5), at(o, SHIFT_KM - 9, -4.5)],
-              { color: '#fff', weight: 1, fillColor: SHIFT_LINE, fillOpacity: 1, interactive: false }).addTo(shiftLayer);
-    L.circleMarker(ends[k], { radius: 0, opacity: 0, interactive: false }).addTo(shiftLayer)
-      .bindTooltip(`${SHIFT_KM} km ${compass(o.bearing)} (${Math.round(o.bearing)}°)`,
-                   { permanent: true, direction: o.dLon >= 0 ? 'right' : 'left', offset: [o.dLon >= 0 ? 6 : -6, 0],
-                     className: 'ruler-label' });
-  });
+  let a = op.direction * Math.PI / 180, sum = 0;
+  const along = [];
+  for (const k of shown.keys()) {
+    const i = Math.floor(k / grid.nlon), j = k - i * grid.nlon;
+    const dy = (grid.lat0 + i * grid.dlat - lat0) * 111, dx = (grid.lon0 + j * grid.dlon - lon0) * kmLon;
+    const d = dx * Math.sin(a) + dy * Math.cos(a);
+    along.push(d); sum += d;
+  }
+  if (sum < 0) a += Math.PI;
+  const reach = along.reduce((m, d) => Math.max(m, sum < 0 ? -d : d), 0);
+  const len = Math.min(200, Math.max(50, reach));
+  const path = [[lat0, lon0], [lat0 + len * Math.cos(a) / 111, lon0 + len * Math.sin(a) / kmLon]];
+  L.polyline(path, { color: '#fff', weight: 3.5, opacity: 0.8, interactive: false }).addTo(shiftLayer);
+  L.polyline(path, { color: AXIS_LINE, weight: 1.5, interactive: false }).addTo(shiftLayer);
   if (map.hasLayer(originMarker)) originMarker.bringToFront();   // keep the source visible
 }
 function shiftOffsets() {
@@ -617,35 +617,39 @@ async function loadDayOverpasses(loc, date) {
   sel.innerHTML = '';
   sel.add(new Option(dayOps.length ? '— choose an overpass —' : 'no overpass with statistics', ''));
   for (const o of dayOps) sel.add(new Option(`${opTime(o)} UTC`, opTime(o)));
-  sel.disabled = $('shifts').disabled = !dayOps.length;
-  document.querySelectorAll('input[name=scale]').forEach(r => { r.disabled = !dayOps.length; });
+  sel.disabled = !dayOps.length;
   sel.value = state.op || '';
+  if (state.shifts && !currentOverpass()) chooseOverpass();   // Shifted stays on across dates
   return true;
 }
-// Turning the shifted plumes on needs an overpass at its statistics hour: with none chosen, or at
-// another hour, take the overpass nearest the hour shown and go to its hour.
-function setShifts(on) {
-  state.shifts = on; $('shifts').checked = on;
+// 'Shifted' is a mode: while it is on, every date shows its overpass (the one nearest the hour
+// shown) at the HYSPLIT hour the statistics used, with the shifted plumes, the axis line and
+// the table.  Choosing an overpass in the menu turns it on, choosing none turns it off.
+function chooseOverpass() {
+  if (!dayOps.length) return;
   const op = currentOverpass() || dayOps.reduce((best, o) =>
     !best || Math.abs(o.hour - state.hour) < Math.abs(best.hour - state.hour) ? o : best, null);
-  if (on && op && (op !== currentOverpass() || state.mode !== 'hour' || state.hour !== op.hour)) {
-    selectOverpass(opTime(op)); $('opSel').value = state.op; return;
-  }
+  state.op = opTime(op); $('opSel').value = state.op;
+  stopPlay(); state.mode = 'hour'; document.querySelector('input[name=mode][value=hour]').checked = true;
+  state.hour = op.hour; $('hour').value = op.hour;
+}
+function setShifts(on) {
+  state.shifts = on; $('shifts').checked = on;
+  if (on) chooseOverpass();
   render(); writeHash();
 }
 function selectOverpass(time) {
   state.op = time || null;
-  const op = currentOverpass();
-  if (op) { stopPlay(); state.mode = 'hour'; document.querySelector('input[name=mode][value=hour]').checked = true;
-            state.hour = op.hour; $('hour').value = op.hour; }
+  state.shifts = !!state.op; $('shifts').checked = state.shifts;
+  if (state.op) chooseOverpass();
   render(); writeHash();
 }
 function updateOverpassTable() {
   const op = currentOverpass(), table = $('opTable'), note = $('opNote');
-  if (!op || !opMeta) {
+  $('scaleRow').hidden = !(state.shifts && op && opMeta);
+  if (!state.shifts || !op || !opMeta) {
     table.innerHTML = '';
-    note.textContent = dayOps.length ? 'Choose an overpass (or tick Shifted) to show its shifted plumes and numbers.'
-      : 'No MODIS overpass with statistics on this day.';
+    note.textContent = !state.shifts ? '' : 'No MODIS overpass with statistics on this day.';
     return;
   }
   // Per distance ring: pixel count and mean CER of the plume and of both shifts together, and
@@ -772,7 +776,7 @@ function setLocation(loc, date, recenter = true) {
   setDate(d, recenter);
 }
 function setShow(on) {
-  state.show = on; $('show').checked = on; plume.redraw(); updateShiftLine(shiftOffsets()); writeHash();
+  state.show = on; $('show').checked = on; plume.redraw(); updateAxisLine(shiftOffsets()); writeHash();
 }
 function syncStyleControls() {
   $('stepRow').style.display = state.style === 'cells' ? 'none' : '';
@@ -837,7 +841,7 @@ function bindControls() {
     else if (e.key === ' ' && !t.matches('button')) { e.preventDefault(); togglePlay(); }
     else if ((e.key === 'p' || e.key === 'P') && !e.metaKey && !e.ctrlKey) setShow(!state.show);
     else if ((e.key === 'm' || e.key === 'M') && !e.metaKey && !e.ctrlKey) ruler.toggle();
-    else if ((e.key === 's' || e.key === 'S') && !e.metaKey && !e.ctrlKey && dayOps.length) setShifts(!state.shifts);
+    else if ((e.key === 's' || e.key === 'S') && !e.metaKey && !e.ctrlKey) setShifts(!state.shifts);
     else if (e.key === 'Escape') ruler.escape();
   });
   map.on('mousemove', e => {
@@ -912,6 +916,7 @@ function onHashChange() {
   else {
     if (!dayOps.some(o => opTime(o) === state.op)) state.op = null;
     $('opSel').value = state.op || '';
+    if (state.shifts && !currentOverpass()) chooseOverpass();
     if (state.bg !== prev.bg) updateBackground();
     render(); writeHash();
   }
