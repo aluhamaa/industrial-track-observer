@@ -566,7 +566,7 @@ function setMode(m) {
   state.mode = m; document.querySelector(`input[name=mode][value=${m}]`).checked = true;
   if (m === 'daymax') stopPlay(); render(); writeHash();
 }
-function setLocation(loc, date) {
+function setLocation(loc, date, recenter = true) {
   state.loc = loc; $('loc').value = loc;
   const months = index.locations[loc].months;
   const first = months[0] + '-01', lastM = months[months.length - 1];
@@ -575,7 +575,7 @@ function setLocation(loc, date) {
   $('date').min = first; $('date').max = last;
   let d = date || state.date || last;
   if (d < first) d = first; if (d > last) d = last;
-  setDate(d, true);
+  setDate(d, recenter);
 }
 function setShow(on) {
   state.show = on; $('show').checked = on; plume.redraw(); writeHash();
@@ -664,18 +664,44 @@ async function init() {
   if (!locs.length) { $('status').textContent = 'index.json lists no locations.'; return; }
   locs.forEach(l => $('loc').add(new Option(l, l)));
   const h = readHash();
+  applyHash(h);
+  bindControls();
+  syncControls();
+  setLocation(locs.includes(h.loc) ? h.loc : locs[0], h.date);
+  window.addEventListener('hashchange', onHashChange);
+}
+
+// Settings present in the hash override the current state; absent ones are kept.
+function applyHash(h) {
   if (h.bg in BACKGROUNDS) state.bg = h.bg;
-  if (h.mode === 'daymax') state.mode = 'daymax';
-  if (h.thr !== undefined) state.thr = h.thr;
+  if (h.mode === 'hour' || h.mode === 'daymax') state.mode = h.mode;
+  if (h.thr !== undefined) state.thr = Math.max(-16, Math.min(-11, h.thr));
   if (h.vmax !== undefined) state.vmax = h.vmax;
-  if (h.h !== undefined) state.hour = h.h;
+  state.vmax = Math.max(state.vmax, state.thr + 0.05);
+  if (h.h !== undefined) state.hour = Math.max(0, Math.min(23, Math.round(h.h)));
   if (['lines', 'filled', 'cells'].includes(h.style)) state.style = h.style;
   if ([1, 0.5, 0.25].includes(h.step)) state.step = h.step;
-  if (h.plume === 0) state.show = false;
+  if (h.plume !== undefined) state.show = h.plume !== 0;
+}
+function syncControls() {
   $('thr').value = state.thr; $('vmax').value = state.vmax; $('hour').value = state.hour;
-  bindControls();
-  updateLegend();
-  setLocation(locs.includes(h.loc) ? h.loc : locs[0], h.date);
+  $('bg').value = state.bg; $('show').checked = state.show;
+  $('style').value = state.style; $('step').value = String(state.step);
+  document.querySelector(`input[name=mode][value=${state.mode}]`).checked = true;
+  syncStyleControls(); updateLegend();
+}
+// The page writes its own hash with history.replaceState, which does not fire 'hashchange',
+// so this runs only when the URL is edited, pasted or a #link is followed.
+function onHashChange() {
+  const h = readHash(), prev = { loc: state.loc, date: state.date, bg: state.bg };
+  stopPlay();
+  applyHash(h);
+  syncControls();
+  const loc = h.loc in index.locations ? h.loc : state.loc;
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(h.date || '') ? h.date : state.date;
+  if (loc !== prev.loc) setLocation(loc, date);
+  else if (date !== prev.date) setLocation(loc, date, false);
+  else { if (state.bg !== prev.bg) updateBackground(); render(); writeHash(); }
 }
 init();
 </script>
